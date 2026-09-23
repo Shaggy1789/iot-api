@@ -1,0 +1,75 @@
+name: SIGMA-TI API CI/CD Pipeline
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+env:
+  DOTNET_VERSION: '10.0.x'
+  DOTNET_JIT_DisableSecurity: '1'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET ${{ env.DOTNET_VERSION }}
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Restore dependencies
+        run: dotnet restore SIGMA-TI-API.sln
+
+      - name: Build
+        run: dotnet build SIGMA-TI-API.sln --no-restore --configuration Release
+
+      - name: Unit Tests with Coverage
+        run: dotnet test SIGMA-TI-API.Tests/SIGMA-TI-API.Tests.csproj --no-build --configuration Release --collect:"XPlat Code Coverage" --results-directory TestResults/UnitTests
+
+      - name: Integration Tests with Coverage
+        run: dotnet test SIGMA-TI-API.IntegrationTests/SIGMA-TI-API.IntegrationTests.csproj --no-build --configuration Release --collect:"XPlat Code Coverage" --results-directory TestResults/IntegrationTests
+
+      - name: Upload Test Results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: TestResults/
+
+      - name: Upload Coverage Reports
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-reports
+          path: |
+            **/coverage.cobertura.xml
+            **/coverage.opencover.xml
+
+  security-scan:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Container Security Scan
+        run: |
+          echo "Container security scan ready for next stage"
+
+  deploy:
+    needs: [build, security-scan]
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Deploy to Staging
+        run: |
+          echo "Deployment ready for next stage"

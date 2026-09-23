@@ -1,0 +1,56 @@
+# Build and output
+bin/
+obj/
+*.db
+*.sqlite
+*.sqlite3
+Logs/
+
+# User secrets
+*.usersecrets
+secrets.json
+
+# Environment files with secrets
+.env
+.env.local
+.env.*.local
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Test results
+TestResults/
+coverage/
+*.coverage
+*.coveragexml
+.cobertura.xml
+.opencover.xml
+
+# Test log outputs
+test*.txt
+auth_*.txt
+unit_tests.txt
+integration_tests.txt
+
+# Package management
+packages/
+*.nupkg
+
+# Docker
+Dockerfile
+docker-compose*.yml
+.dockerignore
+
+# Misc
+*.log
+*.tmp
+*.bak
+*.orig
