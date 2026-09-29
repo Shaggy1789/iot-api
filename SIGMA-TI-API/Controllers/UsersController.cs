@@ -10,6 +10,7 @@ namespace SIGMA_TI_API.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
+[Authorize]
 public class UsersController : ControllerBase
 {
     private readonly IUserService _userService;
@@ -30,6 +31,7 @@ public class UsersController : ControllerBase
     }
 
     [HttpGet]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> GetAll(CancellationToken cancellationToken = default)
     {
         var response = await _userService.GetAllAsync(cancellationToken);
@@ -37,6 +39,7 @@ public class UsersController : ControllerBase
     }
 
     [HttpGet("{id}")]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> GetById(int id, CancellationToken cancellationToken = default)
     {
         var response = await _userService.GetByIdAsync(id, cancellationToken);
@@ -44,6 +47,7 @@ public class UsersController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> Create([FromBody] CreateUserRequest request, CancellationToken cancellationToken = default)
     {
         var validationResult = _createValidator.Validate(request);
@@ -60,6 +64,7 @@ public class UsersController : ControllerBase
     }
 
     [HttpPut("{id}")]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> Update(int id, [FromBody] UpdateUserRequest request, CancellationToken cancellationToken = default)
     {
         var validationResult = _updateValidator.Validate(request);
@@ -76,6 +81,7 @@ public class UsersController : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> Delete(int id, CancellationToken cancellationToken = default)
     {
         var response = await _userService.DeleteAsync(id, cancellationToken);

@@ -26,13 +26,43 @@ public static class ServiceCollectionExtensions
         var jwtSettings = configuration.GetSection(JwtSettings.SectionName).Get<JwtSettings>();
         if (jwtSettings == null)
         {
-            throw new InvalidOperationException("JWT settings are not configured.");
+            throw new InvalidOperationException(
+                "JWT settings are not configured. Set the Jwt__SecretKey, Jwt__Issuer " +
+                "and Jwt__Audience environment variables.");
+        }
+
+        if (string.IsNullOrWhiteSpace(jwtSettings.SecretKey))
+        {
+            throw new InvalidOperationException(
+                "Jwt:SecretKey is not configured. Set the Jwt__SecretKey environment " +
+                "variable. The key is never read from appsettings.json.");
+        }
+
+        if (System.Text.Encoding.UTF8.GetByteCount(jwtSettings.SecretKey) < 64)
+        {
+            throw new InvalidOperationException(
+                $"Jwt:SecretKey must be at least 64 bytes for HMAC-SHA256 " +
+                $"(got {System.Text.Encoding.UTF8.GetByteCount(jwtSettings.SecretKey)}).");
+        }
+
+        if (string.IsNullOrWhiteSpace(jwtSettings.Issuer) || string.IsNullOrWhiteSpace(jwtSettings.Audience))
+        {
+            throw new InvalidOperationException(
+                "Jwt:Issuer and Jwt:Audience must both be configured.");
         }
 
         services.AddSingleton(jwtSettings);
 
+        var connectionString = configuration.GetConnectionString("DefaultConnection");
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            throw new InvalidOperationException(
+                "Connection string 'DefaultConnection' is not configured. " +
+                "Set the ConnectionStrings__DefaultConnection environment variable.");
+        }
+
         services.AddDbContext<SigmaTiDbContext>(options =>
-            options.UseSqlite(configuration.GetConnectionString("DefaultConnection") ?? "Data Source=sigma-ti.db"));
+            options.UseNpgsql(connectionString, npgsql => npgsql.EnableRetryOnFailure()));
 
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<ITokenService, TokenService>();
@@ -86,9 +116,13 @@ public static class ServiceCollectionExtensions
 
         // MQTT
         services.Configure<MqttOptions>(configuration.GetSection(MqttOptions.SectionName));
+        // Registered once and shared: the hosted service, IMqttSubscriber and the MQTT
+        // health check must all observe the same connection, otherwise the health check
+        // reports on a second, never-connected instance.
+        services.AddSingleton<MqttConnectionService>();
         services.AddSingleton<IMqttPublisher, MqttPublisher>();
-        services.AddSingleton<IMqttSubscriber, MqttConnectionService>();
-        services.AddHostedService<MqttConnectionService>();
+        services.AddSingleton<IMqttSubscriber>(sp => sp.GetRequiredService<MqttConnectionService>());
+        services.AddHostedService(sp => sp.GetRequiredService<MqttConnectionService>());
         services.AddHostedService<TelemetryMqttConsumer>();
         services.AddHostedService<DeviceStatusMqttConsumer>();
 

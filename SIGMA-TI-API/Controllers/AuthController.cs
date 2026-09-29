@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using SIGMA_TI_API.Application.DTOs.Auth;
 using SIGMA_TI_API.Application.DTOs.Common;
 using SIGMA_TI_API.Application.Interfaces;
@@ -40,6 +41,8 @@ public class AuthController : ControllerBase
     /// <response code="409">Email already exists</response>
     /// <response code="500">Internal server error</response>
     [HttpPost("register")]
+    [AllowAnonymous]
+    [EnableRateLimiting("auth")]
     [ProducesResponseType(typeof(ApiResponse<AuthResponse>), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiResponse<AuthResponse>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<AuthResponse>), StatusCodes.Status409Conflict)]
@@ -67,6 +70,8 @@ public class AuthController : ControllerBase
     /// <response code="401">Invalid credentials</response>
     /// <response code="500">Internal server error</response>
     [HttpPost("login")]
+    [AllowAnonymous]
+    [EnableRateLimiting("auth")]
     [ProducesResponseType(typeof(ApiResponse<AuthResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<AuthResponse>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<AuthResponse>), StatusCodes.Status401Unauthorized)]
@@ -94,6 +99,7 @@ public class AuthController : ControllerBase
     /// <response code="401">Invalid or expired refresh token</response>
     /// <response code="500">Internal server error</response>
     [HttpPost("refresh")]
+    [AllowAnonymous]
     [ProducesResponseType(typeof(ApiResponse<TokenResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<TokenResponse>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<TokenResponse>), StatusCodes.Status401Unauthorized)]
@@ -121,6 +127,7 @@ public class AuthController : ControllerBase
     /// <response code="401">Invalid refresh token</response>
     /// <response code="500">Internal server error</response>
     [HttpPost("logout")]
+    [AllowAnonymous]
     [ProducesResponseType(typeof(ApiResponse<bool>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<bool>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<bool>), StatusCodes.Status401Unauthorized)]

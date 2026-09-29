@@ -133,7 +133,7 @@ public sealed class MqttPublisher : IMqttPublisher, IDisposable
     private MqttClientOptions BuildClientOptions()
     {
         var builder = new MqttClientOptionsBuilder()
-            .WithClientId(_options.Value.ClientId)
+            .WithClientId($"{_options.Value.ClientId}-pub")
             .WithTcpServer(_options.Value.Host, _options.Value.Port)
             .WithCleanSession(_options.Value.CleanSession)
             .WithKeepAlivePeriod(TimeSpan.FromSeconds(_options.Value.KeepAliveSeconds));

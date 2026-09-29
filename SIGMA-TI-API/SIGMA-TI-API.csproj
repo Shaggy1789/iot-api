@@ -5,9 +5,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>SIGMA_TI_API</RootNamespace>
-    <EnvironmentVariables>
-      <DOTNET_JIT_DisableSecurity>1</DOTNET_JIT_DisableSecurity>
-    </EnvironmentVariables>
+    <UserSecretsId>sigma-ti-api-6f1c9a2e-4b73-4d18-9c05-2a7e8b3d1f44</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>
@@ -18,7 +16,7 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.12" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
     
     <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" Version="10.0.12" />
     <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.23.0" />

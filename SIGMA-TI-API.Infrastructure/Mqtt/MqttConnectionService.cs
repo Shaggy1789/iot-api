@@ -17,6 +17,9 @@ public sealed class MqttConnectionService : BackgroundService, IMqttSubscriber
     private readonly IOptions<MqttOptions> _options;
     private readonly ILogger<MqttConnectionService> _logger;
     private readonly ConcurrentDictionary<string, List<Func<MqttMessageReceivedEventArgs, Task>>> _handlers = new();
+    // Topics that should be subscribed on every (re)connection, so a broker that
+    // is down at startup does not permanently lose the subscriptions.
+    private readonly ConcurrentDictionary<string, MqttQoS> _activeSubscriptions = new();
     private readonly SemaphoreSlim _connectionLock = new(1, 1);
     private volatile MqttConnectionState _state = MqttConnectionState.Disconnected;
     private int _reconnectAttempts;
@@ -82,6 +85,10 @@ public sealed class MqttConnectionService : BackgroundService, IMqttSubscriber
 
     public async Task SubscribeAsync(string topic, MqttQoS qos = MqttQoS.AtLeastOnce, CancellationToken cancellationToken = default)
     {
+        // Record the intent first: if the broker is unreachable the subscription is
+        // restored automatically once the connection comes back.
+        _activeSubscriptions[topic] = qos;
+
         if (!IsConnected)
         {
             await ConnectAsync(cancellationToken);
@@ -107,6 +114,8 @@ public sealed class MqttConnectionService : BackgroundService, IMqttSubscriber
 
     public async Task UnsubscribeAsync(string topic, CancellationToken cancellationToken = default)
     {
+        _activeSubscriptions.TryRemove(topic, out _);
+
         if (!IsConnected)
             return;
 
@@ -118,6 +127,27 @@ public sealed class MqttConnectionService : BackgroundService, IMqttSubscriber
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to unsubscribe from topic {Topic}", topic);
+        }
+    }
+
+    private async Task RestoreSubscriptionsAsync(CancellationToken cancellationToken)
+    {
+        foreach (var (topic, qos) in _activeSubscriptions)
+        {
+            try
+            {
+                var topicFilter = new MqttTopicFilterBuilder()
+                    .WithTopic(topic)
+                    .WithQualityOfServiceLevel(MapQoS(qos))
+                    .Build();
+
+                await _mqttClient.SubscribeAsync(topicFilter, cancellationToken);
+                _logger.LogInformation("Restored subscription to topic: {Topic}", topic);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to restore subscription to topic {Topic}", topic);
+            }
         }
     }
 
@@ -174,6 +204,7 @@ public sealed class MqttConnectionService : BackgroundService, IMqttSubscriber
             SetState(MqttConnectionState.Reconnecting);
             await InternalConnectAsync(cancellationToken);
             _reconnectAttempts = 0;
+            await RestoreSubscriptionsAsync(cancellationToken);
         }
         catch (Exception ex)
         {
@@ -208,7 +239,7 @@ public sealed class MqttConnectionService : BackgroundService, IMqttSubscriber
     private MqttClientOptions BuildClientOptions()
     {
         var builder = new MqttClientOptionsBuilder()
-            .WithClientId(_options.Value.ClientId)
+            .WithClientId($"{_options.Value.ClientId}-sub")
             .WithTcpServer(_options.Value.Host, _options.Value.Port)
             .WithCleanSession(_options.Value.CleanSession)
             .WithKeepAlivePeriod(TimeSpan.FromSeconds(_options.Value.KeepAliveSeconds));
@@ -328,7 +359,7 @@ public sealed class MqttConnectionService : BackgroundService, IMqttSubscriber
         await base.StopAsync(cancellationToken);
     }
 
-    public new void Dispose()
+    public override void Dispose()
     {
         if (_disposed)
             return;

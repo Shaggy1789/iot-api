@@ -39,10 +39,15 @@ public class ExceptionHandlingMiddleware
             _ => StatusCodes.Status500InternalServerError
         };
 
+        var isUnexpected = exception is not SIGMA_TI_API.Domain.Exceptions.DomainException;
+
         var errorResponse = new ErrorDetail
         {
             StatusCode = statusCode,
-            Message = exception.Message,
+            // Unexpected exceptions can carry connection strings, SQL fragments or
+            // file paths, so only the real message reaches the client; the full
+            // exception is already logged by the caller.
+            Message = isUnexpected ? "An unexpected error occurred." : exception.Message,
             ErrorCode = exception switch
             {
                 SIGMA_TI_API.Domain.Exceptions.DomainException de => de.ErrorCode,

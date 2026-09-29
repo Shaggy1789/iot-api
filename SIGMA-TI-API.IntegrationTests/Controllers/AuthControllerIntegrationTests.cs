@@ -17,6 +17,7 @@ using SIGMA_TI_API.Infrastructure.Configuration;
 using SIGMA_TI_API.Infrastructure.Data;
 using SIGMA_TI_API.Infrastructure.Monitoring;
 using SIGMA_TI_API.Infrastructure.Mqtt;
+using Testcontainers.PostgreSql;
 
 namespace SIGMA_TI_API.IntegrationTests;
 
@@ -375,28 +376,60 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 {
     private const string TestJwtSecretKey = "TestSecretKeyThatIsAtLeast64CharactersLongForTestingPurposesOnly!";
 
+    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine")
+        .WithDatabase("sigma_ti_test")
+        .WithUsername("sigma_ti_test")
+        .WithPassword("sigma_ti_test_password")
+        .WithCleanUp(true)
+        .Build();
+
+    /// <summary>
+    /// Auth requests allowed per window. Functional tests raise this so they are not
+    /// throttled; RateLimitingTests lowers it to prove the limiter rejects requests.
+    /// </summary>
+    protected virtual int AuthPermitLimit => 10000;
+
+    /// <summary>
+    /// Origins allowed by the CORS policy. Empty denies all cross-origin access,
+    /// which is the default in appsettings.json; CorsTests overrides it.
+    /// </summary>
+    protected virtual string[] CorsAllowedOrigins => Array.Empty<string>();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        // Blocks until the container is accepting connections.
+        _postgres.StartAsync().GetAwaiter().GetResult();
+
+        // Feed the real PostgreSQL connection string so AddInfrastructure wires up
+        // Npgsql exactly as it does in production, instead of overriding the DbContext here.
+        builder.UseSetting("ConnectionStrings:DefaultConnection", _postgres.GetConnectionString());
         builder.UseSetting("Jwt:SecretKey", TestJwtSecretKey);
 
-        var testDb = $"sigma-ti-test-{Guid.NewGuid():N}.db";
+        builder.UseSetting("RateLimiting:AuthPermitLimit", AuthPermitLimit.ToString());
+        builder.UseSetting("RateLimiting:AuthWindowSeconds", "60");
+
+        if (CorsAllowedOrigins.Length > 0)
+        {
+            for (var i = 0; i < CorsAllowedOrigins.Length; i++)
+            {
+                builder.UseSetting($"Cors:AllowedOrigins:{i}", CorsAllowedOrigins[i]);
+            }
+        }
+
         builder.ConfigureServices(services =>
         {
-            services.AddDbContext<SigmaTiDbContext>(options =>
-                options.UseSqlite($"Data Source={testDb}"));
-
             // Replace MQTT services with test mocks
             services.AddSingleton<IMqttPublisher, TestMqttPublisher>();
             services.AddSingleton<IMqttSubscriber, TestMqttSubscriber>();
-            
-            // Remove the hosted services that require MQTT broker
-            var hostedServices = services.Where(s => 
-                s.ImplementationType == typeof(MqttConnectionService) ||
-                s.ImplementationType == typeof(TelemetryMqttConsumer) ||
-                s.ImplementationType == typeof(DeviceStatusMqttConsumer) ||
-                s.ImplementationType == typeof(DeviceMonitorService) ||
-                s.ImplementationType == typeof(SensorMonitorService)).ToList();
-            
+
+            // Remove every background service: all of them (MQTT connection/consumers
+            // and the device/sensor monitors) expect a real broker. Matching on the
+            // service type rather than ImplementationType keeps this working even when
+            // a hosted service is registered through a factory delegate.
+            var hostedServices = services
+                .Where(s => s.ServiceType == typeof(IHostedService))
+                .ToList();
+
             foreach (var service in hostedServices)
             {
                 services.Remove(service);
@@ -406,14 +439,14 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
         builder.UseEnvironment("Testing");
     }
 
-    protected override IHost CreateHost(IHostBuilder builder)
+    protected override void Dispose(bool disposing)
     {
-        var host = base.CreateHost(builder);
-        using var scope = host.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<SigmaTiDbContext>();
-        db.Database.EnsureDeleted();
-        db.Database.EnsureCreated();
-        return host;
+        base.Dispose(disposing);
+
+        if (disposing)
+        {
+            _postgres.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
     }
 }
 

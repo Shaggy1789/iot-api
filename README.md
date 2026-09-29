@@ -5,27 +5,46 @@
 ## Requirements
 
 - .NET 10.0 SDK
-- SQLite (for development)
+- **PostgreSQL** (required — the API refuses to start without it)
 - MQTT broker (e.g. Mosquitto) for device communication
-- Docker (optional, for containerized deployment)
+- Docker (required to run the integration tests, which use Testcontainers)
 
 ## Running the API
 
+The API validates its configuration at startup and **will not boot** if the
+database connection string or the JWT signing key is missing or too short. This
+is deliberate: a half-configured API must fail loudly rather than serve traffic
+with broken authentication.
+
 ```bash
-# Navigate to the project directory
 cd SIGMA-TI-API/SIGMA-TI-API
 
-# Set the JWT signing key (required, min 64 chars) — do NOT commit it
-# PowerShell (User scope, persists across sessions):
-#   [Environment]::SetEnvironmentVariable("Jwt__SecretKey", "<your-key>", "User")
-# Or for the current session only:
-#   $env:Jwt__SecretKey = "<your-key>"
+# 1. Database connection string (required)
+$env:ConnectionStrings__DefaultConnection = "Host=localhost;Port=5432;Database=sigma_ti;Username=postgres;Password=postgres"
 
-# Run the API (DOTNET_JIT_DisableSecurity=1 is set in launchSettings.json)
+# 2. JWT signing key (required, min 64 bytes) — never committed
+$env:Jwt__SecretKey = "<your-key-at-least-64-bytes-long>"
+
+# Persist for your user profile instead of per session:
+#   [Environment]::SetEnvironmentVariable("ConnectionStrings__DefaultConnection", "...", "User")
+#   [Environment]::SetEnvironmentVariable("Jwt__SecretKey", "...", "User")
+
 dotnet run
-
-# The API will be available at http://localhost:5068 (http profile)
 ```
+
+Generate a suitable key with:
+
+```bash
+dotnet user-secrets set "Jwt:SecretKey" "$(openssl rand -base64 48)"
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=sigma_ti;Username=postgres;Password=postgres"
+```
+
+On start-up the API applies any pending EF Core migrations, retrying for up to
+~2 minutes so it can wait for PostgreSQL to become available.
+
+The API will be available at http://localhost:5068 (http profile).
+Swagger UI is served at the **root** path `/`, not `/swagger`.
+
 
 ## MQTT Integration
 
@@ -153,27 +172,31 @@ Handlers: `telemetry`, `alert`, `device-status`, `sensor-status`, `automation`, 
 ## Running Swagger/OpenAPI
 
 1. Start the API: `dotnet run`
-2. Open browser to: `http://localhost:5068/swagger`
+2. Open browser to: `http://localhost:5068/` (the UI is mounted at the root, not at `/swagger`)
 3. Use the Swagger UI to test all API endpoints
 4. To authenticate via Swagger, click "Authorize" and enter your Bearer token in the format: `Bearer <your_access_token>`
 
 ## Running Tests
 
-Set `DOTNET_JIT_DisableSecurity=1` before running tests (required on this machine).
-
 ### Unit Tests
 ```bash
-$env:DOTNET_JIT_DisableSecurity=1
 dotnet test SIGMA-TI-API.Tests/SIGMA-TI-API.Tests.csproj
 ```
 
 ### Integration Tests
 ```bash
-$env:DOTNET_JIT_DisableSecurity=1
 dotnet test SIGMA-TI-API.IntegrationTests/SIGMA-TI-API.IntegrationTests.csproj
 ```
 
-> **Note:** Integration tests are hermetic: `CustomWebApplicationFactory` provides its own test JWT key and creates a unique SQLite file per factory instance (`sigma-ti-test-<guid>.db`), so parallel test classes no longer share a database.
+> **Note:** Integration tests are hermetic. `CustomWebApplicationFactory` starts a
+> throwaway `postgres:17-alpine` container through **Testcontainers**, so no external
+> database is needed and every test class gets its own isolated instance. Each factory
+> supplies its own test JWT key and its own connection string, so tests exercise the
+> same Npgsql wiring as production rather than overriding the `DbContext`.
+>
+> This requires a running Docker daemon. Containers are removed automatically after
+> each test class finishes.
+
 
 ### Coverage
 Coverage is not measured by default. To collect:
@@ -185,11 +208,34 @@ dotnet test SIGMA-TI-API.Tests/SIGMA-TI-API.Tests.csproj --collect:"XPlat Code C
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `DOTNET_JIT_DisableSecurity` | Required Jit security disable flag | `1` (set in launchSettings) |
 | `ASPNETCORE_ENVIRONMENT` | Application environment | Development |
-| `ConnectionStrings__DefaultConnection` | Database connection string | Data Source=sigma-ti.db |
-| `Jwt__SecretKey` | JWT signing key (min 64 chars), **required** | (none — set before running) |
+| `ConnectionStrings__DefaultConnection` | PostgreSQL connection string, **required** | (none — API will not start) |
+| `Jwt__SecretKey` | JWT signing key (min 64 bytes), **required** | (none — API will not start) |
 | `Mqtt__Host` / `Mqtt__Port` | MQTT broker endpoint | localhost:1883 |
+| `Cors__AllowedOrigins__0` | Extra allowed CORS origin (repeatable) | (none — cross-origin denied) |
+| `RateLimiting__AuthPermitLimit` | Auth requests allowed per window | 10 |
+| `RateLimiting__AuthWindowSeconds` | Auth rate limit window | 60 |
+
+Secrets are never read from `appsettings.json`; supply them via environment
+variables, user secrets, or your platform's secret store.
+
+## Security Notes
+
+- **Fail-fast startup** — the API refuses to boot without a valid database
+  connection string or a JWT key of at least 64 bytes, instead of starting with
+  broken authentication.
+- **Deny by default** — a fallback authorization policy requires an authenticated
+  user on every endpoint that lacks an explicit `[Authorize]`. The probe endpoint
+  `/health` is explicitly `AllowAnonymous()`.
+- **Role separation** — user management (`/api/users` CRUD) and roles require the
+  `Admin` role; self-service profile endpoints only require authentication.
+- **Rate limiting** — `/api/auth/login` and `/api/auth/register` are throttled per
+  window, returning `429` with a `Retry-After` header.
+- **CORS** — only origins listed in `Cors:AllowedOrigins` are accepted, so the SSE
+  event stream is reachable from a configured frontend but not from arbitrary sites.
+- **Error responses** — unexpected exceptions return a generic message; the real
+  exception is logged server-side rather than leaked to the client.
+
 
 ## Project Structure
 

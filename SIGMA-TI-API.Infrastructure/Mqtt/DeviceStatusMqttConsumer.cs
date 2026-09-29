@@ -29,9 +29,23 @@ public sealed class DeviceStatusMqttConsumer : IHostedService
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         var topic = MqttTopics.Devices.StatusWildcard;
-        await _mqttSubscriber.SubscribeAsync(topic, MqttQoSPolicy.Status, cancellationToken);
+
+        // Attach the handler before subscribing so no message is missed, and never let
+        // a broker outage abort host start-up: MqttConnectionService keeps retrying and
+        // restores the subscription once the broker is reachable.
         _mqttSubscriber.MessageReceived += OnMessageReceived;
-        _logger.LogInformation("Device Status MQTT consumer started, subscribed to {Topic}", topic);
+
+        try
+        {
+            await _mqttSubscriber.SubscribeAsync(topic, MqttQoSPolicy.Status, cancellationToken);
+            _logger.LogInformation("Device Status MQTT consumer started, subscribed to {Topic}", topic);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex,
+                "Broker unavailable while subscribing to {Topic}; will retry in the background. " +
+                "The API will continue running.", topic);
+        }
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
